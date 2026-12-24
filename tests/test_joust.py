@@ -4,8 +4,13 @@ A ROM is needed for the emulator tests; they skip without one.
 """
 
 import importlib.util
+import json
+import runpy
+import sys
 from pathlib import Path
 
+import httpx
+import nes_py
 import pytest
 
 spec = importlib.util.spec_from_file_location("joust", Path(__file__).resolve().parent.parent / "joust.py")
@@ -103,3 +108,24 @@ def test_describe_flags_the_roof():
 def test_wave_counter_starts_at_one():
     g = J.Joust()
     assert J.situation(g.ram, 0)["wave"] == 1
+
+
+def test_offline_scores_the_recorded_states_without_booting_the_emulator(monkeypatch, capsys):
+    """The README's --offline needs no ROM, so it must not build the game. TypeSafe is stubbed here."""
+    def post(self, url, headers, json):
+        options = list(json["questions"]["action"]["criteria"])
+        answer = {"choice": options[0], "probabilities": {o: 1 / len(options) for o in options}}
+        return httpx.Response(200, json={"answers": {"action": answer}, "usage": {"input_tokens": 10}},
+                              request=httpx.Request("POST", url))
+
+    def no_emulator(*_):
+        raise AssertionError("--offline booted the emulator")
+
+    monkeypatch.setattr(httpx.Client, "post", post)
+    monkeypatch.setattr(nes_py, "NESEnv", no_emulator)
+    monkeypatch.setenv("TYPESAFE_API_KEY", "stub")
+    monkeypatch.setattr(sys, "argv", ["joust.py", "--offline"])
+    with pytest.raises(SystemExit) as done:
+        runpy.run_path(str(J.ROM.parent.parent / "joust.py"), run_name="__main__")
+    assert not done.value.code
+    assert json.loads(capsys.readouterr().out)["n"] == 80
