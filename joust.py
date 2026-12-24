@@ -633,6 +633,12 @@ if __name__ == "__main__":
     ap.add_argument("--p2", default="jev", choices=["jev", "jev-noul", "jev-tactic", "greedy", "rules", "idle"])
     ap.add_argument("--max-frames", type=int, default=3600)
     a = ap.parse_args()
+    if a.offline and not (a.scan or a.frames or a.record or a.play):
+        load_env()  # before the emulator boots: scoring the recorded states needs no ROM
+        if not os.environ.get("TYPESAFE_API_KEY"):
+            raise SystemExit("set TYPESAFE_API_KEY in .env")
+        offline()
+        raise SystemExit
     game = Joust()
     if a.scan:
         scan(game, {
